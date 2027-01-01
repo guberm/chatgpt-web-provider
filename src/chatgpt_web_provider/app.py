@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 import uuid
 from typing import Optional
@@ -12,6 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 
 from .backends import Backend, build_backend
 from .config import Settings
+from .context_recovery import ProviderError, logger as recovery_logger
 from .models import ChatCompletionRequest, ChatMessage, ResponsesRequest
 from .security import redact_secret
 
@@ -88,6 +90,11 @@ async def _chat_completion_stream(response_id: str, created: int, model: str, te
 def create_app(settings: Settings | None = None, backend: Backend | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.validate_for_runtime()
+    if not recovery_logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+        recovery_logger.addHandler(handler)
+        recovery_logger.setLevel(logging.INFO)
     backend = backend or build_backend(settings)
     auth = _require_auth(settings)
     queue_sem = asyncio.Semaphore(settings.max_concurrent_requests)
@@ -103,6 +110,11 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None)
     @app.exception_handler(Exception)
     async def unhandled(_: Request, exc: Exception):
         return JSONResponse(status_code=500, content={"error": {"message": redact_secret(str(exc)), "type": exc.__class__.__name__}})
+
+    @app.exception_handler(ProviderError)
+    async def provider_error(_: Request, exc: ProviderError):
+        body = {"message": redact_secret(str(exc)), "type": exc.error_type, "code": exc.code}
+        return JSONResponse(status_code=exc.status, content={"error": body})
 
     @app.get("/", include_in_schema=False)
     async def root():

@@ -65,6 +65,8 @@ class Settings:
     request_timeout_seconds: int = 300
     max_concurrent_requests: int = 1
     queue_timeout_seconds: int = 600
+    auto_context_recovery: bool = True
+    context_recovery_max_attempts: int = 1
 
     def __post_init__(self) -> None:
         if not self.available_models:
@@ -97,6 +99,8 @@ class Settings:
             request_timeout_seconds=int(os.getenv("CHATGPT_WEB_REQUEST_TIMEOUT_SECONDS", "300")),
             max_concurrent_requests=int(os.getenv("CHATGPT_WEB_MAX_CONCURRENT_REQUESTS", "1")),
             queue_timeout_seconds=int(os.getenv("CHATGPT_WEB_QUEUE_TIMEOUT_SECONDS", "600")),
+            auto_context_recovery=os.getenv("CHATGPT_WEB_AUTO_CONTEXT_RECOVERY", "true").lower() in {"1", "true", "yes", "on"},
+            context_recovery_max_attempts=int(os.getenv("CHATGPT_WEB_CONTEXT_RECOVERY_MAX_ATTEMPTS", "1")),
         )
 
     def validate_for_runtime(self) -> None:
@@ -114,6 +118,8 @@ class Settings:
             raise ValueError("CHATGPT_WEB_MAX_CONCURRENT_REQUESTS must be >= 1")
         if self.queue_timeout_seconds < 1:
             raise ValueError("CHATGPT_WEB_QUEUE_TIMEOUT_SECONDS must be >= 1")
+        if not 1 <= self.context_recovery_max_attempts <= 3:
+            raise ValueError("CHATGPT_WEB_CONTEXT_RECOVERY_MAX_ATTEMPTS must be between 1 and 3")
 
     def model_label(self, model: str) -> str:
         return self.model_labels.get(model, model)
