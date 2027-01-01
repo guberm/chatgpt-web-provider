@@ -563,6 +563,19 @@ Set a non-default user agent, for example:
 User-Agent: PostmanRuntime/7.45.0
 ```
 
+## Automatic context window recovery
+
+When the browser backend sees that the ChatGPT conversation is full, it clicks **New chat** on the banner and sends the same prompt again. ChatGPT itself carries a summary of the old conversation into the new one. Streaming and non-streaming clients see only the final answer.
+
+- `CHATGPT_WEB_AUTO_CONTEXT_RECOVERY` (default `true`); `false` turns recovery off.
+- `CHATGPT_WEB_CONTEXT_RECOVERY_MAX_ATTEMPTS` (default `1`, range 1-3): retries if the new chat is also full.
+
+Detection and the button lookup match the English UI only. Errors: `context_length_exceeded` (400) when still full or no **New chat** button is offered, `context_recovery_failed` (502) when the new chat does not open.
+
+## Response comparison screen
+
+ChatGPT sometimes shows two answers and asks **Which option do you prefer?** The browser worker picks **Option 1** and clicks **I prefer this option**, which ChatGPT records as feedback from your account.
+
 ## Current limitations
 
 - browser automation depends on ChatGPT UI selectors
