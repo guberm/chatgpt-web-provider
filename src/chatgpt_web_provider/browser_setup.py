@@ -17,7 +17,7 @@ def main() -> None:
         ctx = p.chromium.launch_persistent_context(
             settings.profile_dir,
             headless=False,
-            viewport={"width": 1400, "height": 1000},
+            no_viewport=True,
             args=["--disable-blink-features=AutomationControlled"],
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
