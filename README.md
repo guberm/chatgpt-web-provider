@@ -572,6 +572,10 @@ When the browser backend sees that the ChatGPT conversation is full, it clicks *
 
 Detection and the button lookup match the English UI only. Errors: `context_length_exceeded` (400) when still full or no **New chat** button is offered, `context_recovery_failed` (502) when the new chat does not open.
 
+## Response comparison screen
+
+ChatGPT sometimes shows two answers and asks **Which option do you prefer?** The browser worker picks **Option 1** and clicks **I prefer this option**, which ChatGPT records as feedback from your account.
+
 ## Current limitations
 
 - browser automation depends on ChatGPT UI selectors

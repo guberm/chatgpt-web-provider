@@ -11,6 +11,7 @@ from .models import ChatMessage, CompletionResult
 
 
 COMPOSER = "#prompt-textarea, div[contenteditable='true']"
+CHOICE_SCREEN = "[data-paragen-scroll-root]"
 STOP_BUTTON = "button[aria-label*='Stop'], button[data-testid*='stop']"
 
 
@@ -89,12 +90,14 @@ class BrowserBackend(Backend):
             if new_session:
                 await self._start_new_session(page)
             await self._apply_preferences(page, model or self.settings.model_id, level)
+            await self._resolve_response_choice(page)
 
             composer = page.locator("#prompt-textarea, div[contenteditable='true']").last
             await composer.wait_for(timeout=30_000)
             await composer.fill(prompt)
             await page.keyboard.press("Enter")
             await self._wait_until_idle(page)
+            await self._resolve_response_choice(page)
             text = await self._extract_last_answer(page)
             return CompletionResult(text=text, model=model or self.settings.model_id, level=level)
 
@@ -194,6 +197,8 @@ class BrowserBackend(Backend):
 
     async def _run_turn(self, page, prompt: str) -> str:
         """Send one prompt and return its new answer, or raise a classified error."""
+        # A comparison left open by an earlier turn would block the composer.
+        await self._resolve_response_choice(page)
         # A conversation that is already full shows its notice before we send.
         if await self._notice_category(page) == cr.CONTEXT:
             raise cr.ContextExhausted()
@@ -229,6 +234,11 @@ class BrowserBackend(Backend):
         finished = _visible(page, "[data-turn-transcript][data-talvt-turn-state='complete'] [data-final-response]")
         for _ in range(self.settings.request_timeout_seconds * 2):
             await page.wait_for_timeout(500)
+            if await _visible(page, CHOICE_SCREEN).count():
+                # Two candidate answers: wait until one can be picked, then read the thread.
+                await self._resolve_response_choice(page)
+                stable, silent = 0, 0
+                continue
             state = await self._assistant_state(page)
             notice = await self._notice_category(page)
             if notice == cr.CONTEXT and state == before:
@@ -248,6 +258,22 @@ class BrowserBackend(Backend):
                 if silent >= (20 if notice else 120):
                     return
             last = state
+
+    @staticmethod
+    async def _resolve_response_choice(page) -> None:
+        """Answer "Which option do you prefer?" by keeping Option 1."""
+        screen = _visible(page, CHOICE_SCREEN)
+        if not await screen.count():
+            return
+        button = page.get_by_role("button", name="I prefer this option", exact=True).locator("visible=true")
+        if not await button.count() or not await button.first.is_enabled():
+            return
+        option = page.get_by_role("radio", name="Option 1", exact=True).locator("visible=true")
+        if await option.count():
+            await option.first.click(timeout=5_000)
+        await button.first.click(timeout=5_000)
+        await screen.first.wait_for(state="hidden", timeout=10_000)
+        cr.log_event("response_choice_resolved", chosen="option_1")
 
     async def health(self) -> dict:
         try:

@@ -335,3 +335,39 @@ def test_context_full_banner_recovers_end_to_end():
             await browser.close()
 
     asyncio.run(run())
+
+
+def test_response_choice_screen_is_resolved():
+    playwright = pytest.importorskip("playwright.async_api")
+
+    async def run():
+        async with playwright.async_playwright() as p:
+            try:
+                browser = await p.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH") or None)
+            except Exception as exc:
+                pytest.skip(f"chromium unavailable: {type(exc).__name__}")
+            page = await browser.new_page()
+            backend = BrowserBackend(Settings(api_keys=["t"]))
+            await page.set_content(FIXTURE)
+            # Two candidates; the button is enabled only after a delay.
+            screen = (
+                '<div data-paragen-scroll-root="true"><button role="radio" aria-checked="true">Option 1</button>'
+                + _turn(1, "q", "first")
+                + '<div style="visibility:hidden">' + _turn(2, "q", "second") + "</div>"
+                + '<button id="pick" disabled>I prefer this option</button></div>'
+            )
+            await page.evaluate("""([screen, chosen]) => {
+                window.reply = screen;
+                new MutationObserver((_, observer) => {
+                    const pick = document.querySelector("#pick");
+                    if (!pick) return;
+                    observer.disconnect();
+                    setTimeout(() => { pick.disabled = false; }, 2000);
+                    pick.onclick = () => { document.querySelector("#thread").innerHTML = chosen; };
+                }).observe(document.querySelector("#thread"), { childList: true });
+            }""", [screen, _turn(1, "q", "first")])
+            assert await backend._run_turn(page, "q") == "first"
+            assert await page.locator("[data-paragen-scroll-root]").count() == 0
+            await browser.close()
+
+    asyncio.run(run())
